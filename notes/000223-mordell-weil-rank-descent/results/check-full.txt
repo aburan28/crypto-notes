@@ -1,0 +1,19 @@
+record: check
+files: 7891e143dac3b9e6 .
+tools: 78cef2c6c438db6a
+machine: x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
+versions: cc 13.3.0; Python 3.13.18; rustc 1.97.0
+
+PASS text 1 (0 processor-s, 0.0 GB)
+    18 links
+    31 scripts and programs
+PASS tests 32 (32 processor-s, 0.0 GB)
+    42 passed, 1 skipped in 32.17s
+PASS vectors 24 (23 processor-s, 0.0 GB)
+    130 curves checked, 0 disagree, 0 with Sha[2] != 0 (rank bounded, not proved), 23 s
+PASS records 0 (0 processor-s, 0.0 GB)
+    0 records
+PASS vectors/all 266 (266 processor-s, 0.0 GB)
+    523 curves checked, 0 disagree, 22 with Sha[2] != 0 (rank bounded, not proved), 266 s
+
+PASS

@@ -13,7 +13,7 @@ from ecrank.heights import regulator  # noqa: E402
 
 
 def main(path, limit=None, label=None):
-    n = bad = 0
+    n = bad = undecided = 0
     t0 = time.time()
     for line in open(path):
         if line.startswith("#") or not line.strip():
@@ -28,13 +28,21 @@ def main(path, limit=None, label=None):
         E = EllipticCurve(a)
         r = mordell_weil(E, lseries=True)
         flags = []
+        interval = False
         if r.rank != rank:
-            flags.append("rank %s != %d" % (r.rank, rank))
+            if (r.rank is None and r.rank_upper is not None
+                    and r.rank_lower <= rank <= r.rank_upper and r.analytic_rank == rank):
+                # a 2-descent cannot settle this one: Sha(E/Q)[2] is nontrivial.  The
+                # bounds must still contain the true rank and agree with the analytic
+                # rank; see the note's Limits.
+                interval = True
+            else:
+                flags.append("rank %s != %d (bounds %s..%s)" % (r.rank, rank, r.rank_lower, r.rank_upper))
         if r.torsion_invariants != tors:
             flags.append("torsion %s != %s" % (r.torsion_invariants, tors))
         if r.analytic_rank != rank:
             flags.append("analytic rank %s" % r.analytic_rank)
-        if rank and r.rank == rank:
+        if rank and r.rank == rank and not interval:
             reg = regulator(E, [(F(x, z), F(y, z)) for x, y, z in gens])
             if abs(reg - r.regulator) > 1e-8 * reg:
                 flags.append("regulator %.9f != table %.9f" % (r.regulator, reg))
@@ -46,10 +54,12 @@ def main(path, limit=None, label=None):
         if any("WARNING" in x for x in r.notes):
             flags.append("warning: " + "; ".join(x for x in r.notes if "WARNING" in x))
         n += 1
+        undecided += interval
         if flags:
             bad += 1
             print("FAIL %d%s %s: %s" % (N, lab, a, "; ".join(flags)), flush=True)
-    print("COUNT %d curves checked, %d disagree, %.0f s" % (n, bad, time.time() - t0))
+    print("COUNT %d curves checked, %d disagree, %d with Sha[2] != 0 (rank bounded, not proved), %.0f s"
+          % (n, bad, undecided, time.time() - t0))
     return 1 if bad else 0
 
 

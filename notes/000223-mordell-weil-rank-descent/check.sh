@@ -10,6 +10,7 @@ quick() {
     stage text python3 text
     stage tests python3 python3 -m pytest -q tests
     stage vectors python3 python3 tests/vectors.py 50
+    stage records python3 records
 }
 one() {
     stage vectors/37a1 python3 python3 tests/vectors.py 37 a1

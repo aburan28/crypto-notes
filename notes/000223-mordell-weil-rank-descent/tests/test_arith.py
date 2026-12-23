@@ -51,3 +51,37 @@ def test_integer_and_rational_roots():
     assert sorted(rational_roots(f)) == [Fraction(-5), Fraction(1, 2), Fraction(3)]
     g = P.mul([Fraction(-10 ** 30), Fraction(1)], [Fraction(7), Fraction(1)])
     assert sorted(integer_roots([int(c) for c in g])) == [-7, 10 ** 30]
+
+
+def test_cubic_algebra_squares():
+    """is_square in K = Q[t]/(f) must accept exactly the squares.  Random elements
+    are squared (so must be accepted) and multiplied by a non-square (so must be
+    rejected), over cubic algebras of all three shapes: three rational factors, a
+    rational factor and a quadratic field, and a cubic field."""
+    import random
+    from ecrank.cubic import CubicAlgebra
+    rng = random.Random(20231223)
+    polys = [
+        [0, -1, 0, 1],            # t^3 - t = t(t-1)(t+1): three rational factors
+        [-2, 0, 0, 1],            # t^3 - 2: a cubic field
+        [2, -1, -2, 1],           # (t-1)(t^2-t-2)... reducible, quadratic part
+        [-27 * 2646, -27 * 297, 0, 1],   # the algebra of the curve [1,-1,0,-6,0]
+        [1, 1, 0, 1],             # irreducible, negative discriminant
+    ]
+    accepted = rejected = 0
+    for f in polys:
+        K = CubicAlgebra(f)
+        for _ in range(60):
+            u = K.elt(*[rng.randrange(-8, 9) for _ in range(3)])
+            if K.is_zero(u) or not K.is_unit_everywhere(u):
+                continue
+            sq = K.mul(u, u)
+            assert K.is_square(sq)
+            accepted += 1
+            for _ in range(3):
+                v = K.elt(*[rng.randrange(-8, 9) for _ in range(3)])
+                if K.is_zero(v) or not K.is_unit_everywhere(v) or K.is_square(v):
+                    continue
+                assert not K.is_square(K.mul(sq, v))
+                rejected += 1
+    assert accepted > 100 and rejected > 100

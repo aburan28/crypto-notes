@@ -1,4 +1,7 @@
-# N label [a1,a2,a3,a4,a6] rank [torsion] generators (x:y:z) -- from John Cremona's tables (ecdata)
+# Reference values for tests/vectors.py: N label [a1,a2,a3,a4,a6] rank [torsion] generators (x:y:z)
+# Derived from John Cremona's elliptic curve database (ecdata, https://github.com/JohnCremona/ecdata),
+# files allcurves/allgens: every curve of conductor at most 150, and three curves of higher rank.
+# That data is the author's; it is reproduced here as reference values and keeps its own terms.
 11 a1 [0,-1,1,-10,-20] 0 [5] 
 11 a2 [0,-1,1,-7820,-263580] 0 [] 
 11 a3 [0,-1,1,0,0] 0 [5] 
@@ -520,5 +523,5 @@
 150 c7 [1,1,1,-133338,-18795969] 0 [2] 
 150 c8 [1,1,1,-11338,-67969] 0 [2] 
 389 a1 [0,1,1,-2,0] 2 [] [0:0:1] [1:0:1]
-5077 a1 [0,0,1,-7,6] 3 [] [-2:3:1] [-1:3:1] [0:2:1]
-571 a1 [0,-1,1,-929,-10595] 2 [] [-14:66:1] [34:138:1]
+571 b1 [0,1,1,-4,2] 2 [] [1:0:1] [0:1:1]
+5077 a1 [0,0,1,-7,6] 3 [] [1:0:1] [2:0:1] [0:2:1]

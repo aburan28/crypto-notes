@@ -96,3 +96,13 @@ def test_driver_sha2_curve():
     assert r.rank is None and (r.rank_lower, r.rank_upper) == (0, 2)
     assert r.analytic_rank == 0
     assert r.rank_status.startswith("conjectural")
+
+
+def test_driver_cost_limit():
+    """With the descent out of reach the driver must report a lower bound and say
+    that no upper bound was proved, instead of enumerating quartics forever."""
+    r = mordell_weil([0, 1, 1, -2, 0], max_descent_cost=1.0, lseries=False)
+    assert r.rank is None and r.rank_upper is None and r.rank_lower == 2
+    assert not r.descent_done
+    assert "not attempted" in r.report()
+    assert abs(r.regulator - 0.152460177943144) < 1e-10

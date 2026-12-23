@@ -1,10 +1,12 @@
 """Driver: compute (as far as rigorously possible) the rank of E(Q) and a set
 of generators of E(Q) modulo torsion.
 
-    torsion ──► 2-descent (Selmer group, upper bound, points) ──► wider point
-    search on the pointless quartics ──► saturation (index bound + sieve)
-    ──► LLL-reduced generators, heights, regulator ──► analytic rank, parity
-    and BSD cross-checks.
+    local data, torsion ──► isogeny class (cheapest curve for the descent)
+    ──► 2-descent there (Selmer group, upper bound, points) ──► wider search on
+    the quartics without points ──► generators pulled back through the dual
+    isogeny ──► saturation (height lower bound, index bound, Siksek sieve)
+    ──► LLL-reduced generators, heights, regulator ──► analytic rank, period,
+    parity and BSD cross-checks.
 
 What is proved and what is not is stated explicitly in the result:
 
@@ -25,7 +27,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, field
 from fractions import Fraction
-from math import factorial
+from math import exp, factorial
 
 from .curve import EllipticCurve
 from .descent import TwoDescent
@@ -49,10 +51,10 @@ class RankResult:
     kodaira: dict
     torsion_invariants: list
     torsion_generators: list
-    selmer_rank: int
+    selmer_rank: int | None
     two_torsion_rank: int
     rank_lower: int
-    rank_upper: int
+    rank_upper: int | None
     generators: list
     heights: list
     regulator: float
@@ -75,9 +77,17 @@ class RankResult:
         return self.rank_lower if self.rank_lower == self.rank_upper else None
 
     @property
+    def descent_done(self) -> bool:
+        return self.rank_upper is not None
+
+    @property
     def rank_status(self) -> str:
         if self.rank is not None:
             return "proved"
+        if not self.descent_done:
+            if self.analytic_rank is not None and self.analytic_rank == self.rank_lower:
+                return "conjectural (= rank_lower, which the analytic rank agrees with); no descent was done"
+            return "only a lower bound; no descent was done"
         if self.analytic_rank is not None and self.analytic_rank == self.rank_lower:
             return "conjectural (= rank_lower; the remaining 2-Selmer classes would be Sha[2])"
         if self.analytic_rank is not None and self.analytic_rank == self.rank_upper:
@@ -93,7 +103,9 @@ class RankResult:
             self.conductor, ", ".join("%d: %s (f=%d, c=%d)" % (p, ld.kodaira, ld.f, ld.cp) for p, ld in self.kodaira.items()) or "none"))
         tors = "trivial" if not self.torsion_invariants else " x ".join("Z/%d" % n for n in self.torsion_invariants)
         L.append("  torsion subgroup: %s" % tors + ("" if not self.torsion_generators else "  generators " + ", ".join(fmt_point(T) for T in self.torsion_generators)))
-        if self.descent_curve is not None:
+        if not self.descent_done:
+            L.append("  2-descent not attempted: no upper bound for the rank")
+        elif self.descent_curve is not None:
             L.append("  2-descent on the isogenous curve %s:" % (self.descent_curve,))
             L.append("    dim Sel^2(E'/Q) = %d, dim E'(Q)[2] = %d  =>  rank <= %d" % (self.selmer_rank, self.two_torsion_rank, self.rank_upper))
         else:
@@ -101,6 +113,8 @@ class RankResult:
         L.append("  independent points found: %d  =>  rank >= %d" % (self.rank_lower, self.rank_lower))
         if self.rank is not None:
             L.append("  RANK = %d (proved)" % self.rank)
+        elif not self.descent_done:
+            L.append("  RANK >= %d  (status: %s)" % (self.rank_lower, self.rank_status))
         else:
             L.append("  %d <= RANK <= %d  (status: %s)" % (self.rank_lower, self.rank_upper, self.rank_status))
         for P, h in zip(self.generators, self.heights):
@@ -122,6 +136,62 @@ class RankResult:
         return "\n".join(L)
 
 
+AUTO_HEIGHT_CAP = 13.0   # how deep the index-bound search may go on its own (about 20 s)
+
+
+class _NoDescent:
+    """Stands in for a DescentResult when the descent was skipped: the points come
+    from a direct search, so there is a lower bound for the rank and no upper one."""
+
+    class Dummy:
+        def __init__(self, search_bound):
+            self.search_bound = search_bound
+
+    def __init__(self, points):
+        self.points = points
+        self.notes = []
+        self.selmer_rank = None
+        self.two_torsion_rank = 0
+        self.rank_lower = len(points)
+        self.rank_upper = None
+
+
+def _search_independent_points(E: EllipticCurve, height_search: float):
+    """Independent points of infinite order of naive height at most height_search."""
+    from .search import search_points
+    from .heights import height_matrix
+    Ei, urst = E.integral_model()
+    found = []
+    for Pi in search_points(Ei, height_search):
+        P = EllipticCurve.unmap_point(Pi, urst)
+        if E.order(P, 16) is not None:
+            continue
+        trial = found + [P]
+        G = height_matrix(E, trial)
+        if _det(G) > 1e-9:
+            found = trial
+    return found
+
+
+def _det(G):
+    n = len(G)
+    M = [row[:] for row in G]
+    det = 1.0
+    for i in range(n):
+        p = max(range(i, n), key=lambda k: abs(M[k][i]))
+        if abs(M[p][i]) < 1e-12:
+            return 0.0
+        if p != i:
+            M[i], M[p] = M[p], M[i]
+            det = -det
+        det *= M[i][i]
+        for k in range(i + 1, n):
+            f = M[k][i] / M[i][i]
+            for j in range(i, n):
+                M[k][j] -= f * M[i][j]
+    return det
+
+
 def _height_lower_bound_isogeny(E, cls, height_search: float):
     """Lower bound for the canonical height of a non-torsion point of E(Q), taken
     over the whole isogeny class.
@@ -138,7 +208,9 @@ def _height_lower_bound_isogeny(E, cls, height_search: float):
     for C, chain in ([(E, [])] if cls is None else cls):
         Ci, _ = C.integral_model()
         lo, _ = height_difference_bound(Ci)
-        H = height_search if height_search + lo > 0.1 else min(-lo + 0.5, 12.0)
+        # the search must reach h(x) > -lo for the bound to say anything; deepen
+        # automatically up to AUTO_HEIGHT_CAP, but never below what was asked for
+        H = height_search if height_search + lo > 0.1 else max(height_search, min(-lo + 0.5, AUTO_HEIGHT_CAP))
         d = 1
         for phi in chain:
             d *= phi.degree
@@ -160,7 +232,8 @@ def _height_lower_bound_isogeny(E, cls, height_search: float):
 
 def mordell_weil(E, search_bounds=(100, 400, 1500), saturation_bound: int = 100,
                  lseries: bool = True, lseries_conductor_limit: int = 10 ** 7,
-                 height_search: float = 7.0, use_isogenies: bool = True, verbose: bool = False) -> RankResult:
+                 height_search: float = 7.0, use_isogenies: bool = True,
+                 max_descent_cost: float | None = 1e11, verbose: bool = False) -> RankResult:
     if not isinstance(E, EllipticCurve):
         E = EllipticCurve(E)
     T = {}
@@ -183,6 +256,8 @@ def mordell_weil(E, search_bounds=(100, 400, 1500), saturation_bound: int = 100,
     t0 = time.time()
     notes = []
     descent_curve, chain = Emin, []
+    cls = None
+    best_cost = TwoDescent(Emin).cost()
     if use_isogenies:
         from .isogeny import isogeny_class, pull_back
         cls, urst0 = isogeny_class(E)
@@ -195,13 +270,24 @@ def mordell_weil(E, search_bounds=(100, 400, 1500), saturation_bound: int = 100,
     T["isogenies"] = time.time() - t0
 
     t0 = time.time()
-    D = TwoDescent(descent_curve, search_bound=search_bounds[0], verbose=verbose)
-    res = D.run()
-    for b in search_bounds[1:]:
-        if res.rank_lower >= res.rank_upper:
-            break
-        res = D.extend_search(b)
-    T["descent"] = time.time() - t0
+    if max_descent_cost is not None and best_cost > max_descent_cost:
+        # No curve of the class is within reach: give an honest lower bound from a
+        # direct search instead of grinding through the quartics.  The enumeration
+        # is about |I|^{3/2} sieve steps, so this happens when the whole isogeny
+        # class has large invariants.
+        notes.append("2-descent not attempted: the cheapest curve of the isogeny class needs about %.2g sieve "
+                     "steps, above the limit %.2g; only a lower bound for the rank is proved" % (best_cost, max_descent_cost))
+        res = _NoDescent(_search_independent_points(Emin, height_search))
+        D = _NoDescent.Dummy(int(exp(height_search)))
+        T["descent"] = time.time() - t0
+    else:
+        D = TwoDescent(descent_curve, search_bound=search_bounds[0], verbose=verbose)
+        res = D.run()
+        for b in search_bounds[1:]:
+            if res.rank_lower >= res.rank_upper:
+                break
+            res = D.extend_search(b)
+        T["descent"] = time.time() - t0
     notes += res.notes
     points = list(res.points)
     if chain:
@@ -216,8 +302,6 @@ def mordell_weil(E, search_bounds=(100, 400, 1500), saturation_bound: int = 100,
     ib = None
     if points:
         sat = Saturator(E, points, torsion=tors_pts, torsion_generators=tors_gens, verbose=verbose)
-        # the index bound needs points with ĥ below (search height + Silverman's
-        # lower bound for ĥ - h); deepen the search when the default is too shallow
         lam, lam_note = _height_lower_bound_isogeny(E, cls if use_isogenies else None, height_search)
         if lam_note:
             notes.append(lam_note)
@@ -254,7 +338,7 @@ def mordell_weil(E, search_bounds=(100, 400, 1500), saturation_bound: int = 100,
             w = Ls.root_number()
             ran, Lval = Ls.analytic_rank()
             om = Ls.real_period()
-            if (res.rank_upper - ran) % 2:
+            if res.rank_upper is not None and (res.rank_upper - ran) % 2:
                 notes.append("WARNING: analytic rank %d and 2-Selmer rank bound %d have different parity; "
                              "Sha[2] would be of non-square order (check the computation)" % (ran, res.rank_upper))
             if ran < res.rank_lower:

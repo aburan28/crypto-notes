@@ -14,6 +14,9 @@ def main(argv=None):
     ap.add_argument("--saturate", type=int, default=100, help="saturate at all primes up to this bound (at least)")
     ap.add_argument("--no-lseries", action="store_true", help="skip the analytic rank")
     ap.add_argument("--height-search", type=float, default=7.0, help="log-height bound for the exhaustive point search used by the index bound")
+    ap.add_argument("--max-cost", type=float, default=1e11,
+                    help="skip the descent when the cheapest curve of the isogeny class needs more sieve steps than this (0 = no limit)")
+    ap.add_argument("--no-isogenies", action="store_true", help="descend on the curve itself, not on the isogeny class")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
@@ -23,7 +26,9 @@ def main(argv=None):
         a = [0, 0, 0] + a
     E = EllipticCurve(a)
     r = mordell_weil(E, search_bounds=tuple(args.search), saturation_bound=args.saturate,
-                     lseries=not args.no_lseries, height_search=args.height_search, verbose=args.verbose)
+                     lseries=not args.no_lseries, height_search=args.height_search,
+                     use_isogenies=not args.no_isogenies, max_descent_cost=args.max_cost or None,
+                     verbose=args.verbose)
     if args.json:
         out = {
             "curve": [str(x) for x in E.ainvs], "minimal_model": [str(x) for x in r.Emin.ainvs], "conductor": r.conductor,
